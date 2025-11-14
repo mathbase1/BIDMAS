@@ -1,1 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Simplify It — 16-Pattern Edition</title>
+<style>
+  :root{--accent:#4caf50;--light:#d6ecff;--error:#d32f2f;--success:#388e3c;}
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--light);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2rem;min-height:100vh;}
 
+  details{width:min(560px,92%);} summary{cursor:pointer;font-weight:600;padding:.5rem 0;} details[open] summary{margin-bottom:.55rem;}
+
+  .card{background:#fff;padding:3.2rem 2.8rem;border-radius:1.5rem;box-shadow:0 10px 32px rgba(0,0,0,.08);text-align:center;width:clamp(330px,92vw,580px);}
+  h1{font-size:2.05rem;margin-bottom:1.4rem;}
+  .meta{font-size:1.2rem;font-weight:600;margin-bottom:1.05rem;}
+  .scoreLine{font-size:1.12rem;font-weight:600;margin-bottom:1.05rem;}
+  #expression{font-size:2.15rem;margin:1.3rem 0 1.6rem;white-space:nowrap;letter-spacing:.035em;}
+
+  input{padding:.65rem 1.1rem;font-size:1.25rem;border:2px solid #999;border-radius:.55rem;text-align:center;width:180px;} input:disabled{background:#eee;color:#777;} input:focus{outline-color:var(--accent);}
+  button{padding:.62rem 1.55rem;font-size:1.1rem;border:none;border-radius:.55rem;background:var(--accent);color:#fff;cursor:pointer;margin-left:.85rem;transition:.15s background;} button:disabled{background:#9e9e9e;cursor:not-allowed;} button:hover:not(:disabled){background:#3e9c42;}
+
+  .feedback{min-height:1.8rem;margin-top:1rem;font-weight:600;}
+
+  #overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;justify-content:center;align-items:center;z-index:100;}
+  .fadeIn{animation:fadeIn .35s ease forwards;} .fadeOut{animation:fadeOut .35s ease forwards;}
+  @keyframes fadeIn{from{opacity:0;transform:translateY(-8px);}to{opacity:1;transform:none;}}
+  @keyframes fadeOut{to{opacity:0;transform:translateY(-12px);}}
+
+  @media(prefers-color-scheme:dark){
+    body{background:#1a2733;color:#eee;}
+    .card{background:#1e1e1e;box-shadow:0 10px 32px rgba(0,0,0,.6);}
+    input{background:#2a2a2a;border-color:#444;color:#eee;}
+  }
+</style>
+</head>
+<body>
+
+<!-- BIDMAS hint -->
+<details>
+  <summary>BIDMAS hint</summary>
+  <ul style="line-height:1.6;margin-left:1.25rem;">
+    <li><strong>B</strong>rackets</li><li><strong>I</strong>ndices</li><li><strong>D</strong>ivision</li><li><strong>M</strong>ultiplication</li><li><strong>A</strong>ddition</li><li><strong>S</strong>ubtraction</li>
+  </ul>
+  <p style="margin:.5rem 0 0;">Work downwards ↓ treat it like a check list.</p>
+</details>
+
+<!-- Start overlay -->
+<div id="overlay">
+  <div class="fadeIn" style="background:#fff;border-radius:1.1rem;padding:1.8rem;display:flex;flex-direction:column;gap:1.05rem;width:90%;max-width:360px;">
+    <h2 style="font-size:1.35rem;font-weight:700;text-align:center;">Start Game</h2>
+
+    <label style="font-weight:600">Name</label>
+    <input id="nameInput" type="text" placeholder="Enter your name" style="border:1px solid #999;border-radius:.4rem;padding:.52rem .7rem;">
+
+    <label style="font-weight:600">Mode</label>
+    <label><input type="radio" name="mode" value="timer" checked> Timed</label>
+    <label><input type="radio" name="mode" value="target"> Target score</label>
+
+    <div id="timerGroup" style="display:flex;flex-direction:column;gap:.4rem;padding-left:1rem;">
+      <label><input type="radio" name="timer" value="300"> 5 min</label>
+      <label><input type="radio" name="timer" value="600" checked> 10 min</label>
+      <label><input type="radio" name="timer" value="900"> 15 min</label>
+      <label><input type="radio" name="timer" value="none"> No limit</label>
+    </div>
+
+    <div id="scoreGroup" style="display:none;flex-direction:column;gap:.4rem;padding-left:1rem;">
+      <label style="font-weight:600">Target score</label>
+      <input id="scoreInput" type="number" min="1" placeholder="e.g. 20" style="border:1px solid #999;border-radius:.4rem;padding:.52rem .7rem;">
+    </div>
+
+    <button id="startBtn" style="background:#159b57;padding:.68rem 1.15rem;font-weight:600;">Start</button>
+  </div>
+</div>
+
+<!-- Card -->
+<div class="card">
+  <h1>Simplify It!</h1>
+  <div class="meta" id="meta">—</div>
+  <div class="scoreLine">Score: <span id="score">0</span> / <span id="total">0</span></div>
+  <div id="expression">—</div>
+
+  <div style="display:flex;justify-content:center;align-items:center;">
+    <input id="answer" type="number" placeholder="?" step="1">
+    <button id="checkBtn">Check</button>
+    <button id="nextBtn" style="display:none;">Next question</button>
+  </div>
+
+  <div id="feedback" class="feedback"></div>
+</div>
+
+<script>
+/* ---------- helpers ---------- */
+const $ = q => document.querySelector(q),
+      rnd = (a,b)=>Math.floor(Math.random()*(b-a+1))+a,
+      squares = Array.from({length:15},(_,i)=>(i+1)**2),
+      fmt = s => s===null?'∞':`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+
+/* ---------- state ---------- */
+let player='Player',mode='timer',timeLeft=null,target=null,
+    score=0,total=0,currentAns=0,timerID=null,locked=false;
+
+/* ---------- 16 patterns ---------- */
+const patA=()=>{const a=rnd(1,15),b=rnd(1,20),c=rnd(1,20);return{txt:`${a}² + ${b} − ${c}`,ans:a*a+b-c};};
+const patB=()=>{const S=squares[rnd(0,14)],d=rnd(1,10),e=rnd(1,10);return{txt:`√${S} + ${d} × ${e}`,ans:Math.sqrt(S)+d*e};};
+const patC=()=>{const a=rnd(1,20),b=rnd(1,20),c=rnd(1,10);return{txt:`(${a}+${b}) × ${c}`,ans:(a+b)*c};};
+const patD=()=>{const S=squares[rnd(0,14)],b=rnd(1,10),c=rnd(1,10);return{txt:`(√${S}−${b}) × ${c}`,ans:(Math.sqrt(S)-b)*c};};
+const patE=()=>{const a=rnd(1,15),b=rnd(1,10),c=rnd(1,10),d=rnd(1,20);return{txt:`${a}² + ${b} × ${c} − ${d}`,ans:a*a+b*c-d};};
+const patF=()=>{const S=squares[rnd(0,14)],a=rnd(1,10),b=rnd(1,10),c=rnd(1,10);return{txt:`√${S} + ${a}² − ${b} × ${c}`,ans:Math.sqrt(S)+a*a-b*c};};
+const patG=()=>{const a=rnd(1,12),b=rnd(1,12),c=rnd(1,6),d=rnd(1,6),e=rnd(1,15);const mult=c*d;return{txt:`(${a}+${b}) × ${mult} ÷ ${d} − ${e}`,ans:(a+b)*mult/d-e};};
+const patH=()=>{const S=squares[rnd(0,14)],a=rnd(1,10),b=rnd(5,15),c=rnd(1,b-1);return{txt:`(√${S}+${a}) × (${b}−${c})`,ans:(Math.sqrt(S)+a)*(b-c)};};
+const patI=()=>{const a=rnd(1,15),d=rnd(1,5),b=rnd(1,20),c=rnd(1,10);const perfect=a*a;return{txt:`${perfect} ÷ ${d} + ${b} − ${c}`,ans:perfect/d+b-c};};
+const patJ=()=>{const x=rnd(1,10),y=rnd(1,10),k=rnd(1,10);return{txt:`${k} + (${x}+${y})²`,ans:k+(x+y)**2};};
+const patK=()=>{const a=rnd(1,10),S=squares[rnd(0,14)],b=rnd(1,10),c=rnd(1,10),d=rnd(1,20);return{txt:`${a}² + √${S} × ${b} − ${c} + ${d}`,ans:a*a+Math.sqrt(S)*b-c+d};};
+const patL=()=>{const a=rnd(6,15),b=rnd(1,a-1),d=rnd(1,5),e=rnd(1,20);const diff=a-b;return{txt:`(${a}−${b})² ÷ ${d} + ${e}`,ans:(diff**2)/d+e};};
+const patM=()=>{const a=rnd(1,10),b=rnd(1,10),c=rnd(1,10),d=rnd(1,10);return{txt:`(${a}+${b})² − (${c}+${d})²`,ans:(a+b)**2-(c+d)**2};};
+/* N: (a×b) ÷ (b÷d)  → integer = a×d */
+const patN=()=>{const d=[2,5][rnd(0,1)],b=rnd(2,10)*d,a=rnd(1,10);return{txt:`(${a}×${b}) ÷ (${b}÷${d})`,ans:a*d};};
+/* O: (a+b)² + (c−d)² */
+const patO=()=>{const a=rnd(1,10),b=rnd(1,10),c=rnd(5,15),d=rnd(1,c-1);return{txt:`(${a}+${b})² + (${c}−${d})²`,ans:(a+b)**2+(c-d)**2};};
+/* P: √S × a + b² − c */
+const patP=()=>{const S=squares[rnd(0,14)],a=rnd(1,10),b=rnd(1,10),c=rnd(1,20);return{txt:`√${S} × ${a} + ${b}² − ${c}`,ans:Math.sqrt(S)*a+b*b-c};};
+
+const patterns=[patA,patB,patC,patD,patE,patF,patG,patH,patI,patJ,patK,patL,patM,patN,patO,patP];
+
+/* ---------- UI helpers ---------- */
+function meta(){ $('#meta').textContent=`👤 ${player} | ⏱ ${fmt(timeLeft)} | 🏆 ${mode==='target'?target:'—'}`; }
+function unlock(){locked=false;$('#answer').disabled=false;$('#checkBtn').disabled=false;}
+function lock(){locked=true;$('#answer').disabled=true;$('#checkBtn').disabled=true;}
+
+/* ---------- new question ---------- */
+function newRound(){
+  const q=patterns[rnd(0,patterns.length-1)]();
+  $('#expression').textContent=q.txt;
+  currentAns=q.ans;
+  $('#answer').value='';$('#feedback').textContent='';$('#nextBtn').style.display='none';
+  unlock();$('#answer').focus();
+}
+
+/* ---------- timer ---------- */
+function startClock(){
+  if(timeLeft===null){meta();return;}
+  meta();
+  timerID=setInterval(()=>{if(--timeLeft<0){clearInterval(timerID);alert('⏱ Time up');location.reload();}meta();},1000);
+}
+
+/* ---------- game flow ---------- */
+function check(){
+  if(locked)return;
+  const val=parseInt($('#answer').value,10);
+  if(Number.isNaN(val)){ $('#feedback').textContent='⛔ integer please'; $('#feedback').style.color='var(--error)'; return; }
+  const correct=val===currentAns;
+  $('#feedback').textContent = correct ? '✅ Correct!' : `❌ ${currentAns} – If you’re stuck, ask your teacher for help!`;
+  $('#feedback').style.color = correct ? 'var(--success)' : 'var(--error)';
+  if(correct)score++;
+  total++;
+  $('#score').textContent=score; $('#total').textContent=total;
+  if(mode==='target'&&score>=target){alert('🏆 Target reached!');location.reload();return;}
+  lock(); $('#nextBtn').style.display='inline-block';
+}
+
+/* ---------- menu ---------- */
+function toggleGroups(){
+  const m=document.querySelector('input[name="mode"]:checked').value;
+  $('#timerGroup').style.display=m==='timer'?'flex':'none';
+  $('#scoreGroup').style.display=m==='target'?'flex':'none';
+}
+document.querySelectorAll('input[name="mode"]').forEach(r=>r.addEventListener('change',toggleGroups));
+
+$('#startBtn').onclick=()=>{
+  player=$('#nameInput').value.trim()||'Player';
+  mode=document.querySelector('input[name="mode"]:checked').value;
+  if(mode==='timer'){
+    const sel=document.querySelector('input[name="timer"]:checked').value;
+    timeLeft=sel==='none'?null:parseInt(sel,10); target=null;
+  }else{
+    target=parseInt($('#scoreInput').value,10);
+    if(!target||target<1){alert('enter target >0');return;}
+    timeLeft=null;
+  }
+  $('#overlay').classList.add('fadeOut');
+  setTimeout(()=>$('#overlay').style.display='none',350);
+  startClock();newRound();
+};
+
+/* ---------- events ---------- */
+$('#checkBtn').onclick=check;
+$('#nextBtn').onclick=newRound;
+$('#answer').addEventListener('keydown',e=>e.key==='Enter'&&check());
+window.onload=toggleGroups;
+</script>
+</body>
+</html>
